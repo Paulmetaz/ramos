@@ -887,8 +887,8 @@
         <div class="admin-toolbar-actions">
           <button type="button" id="btnAddCategory" class="btn-admin-action btn-admin-primary">+ 새 분류 추가</button>
           <button type="button" id="btnEditNotice" class="btn-admin-action">✏️ 공지 카드 수정</button>
-          <button type="button" id="btnPushSheet" class="btn-admin-action" style="background: rgba(16, 185, 129, 0.22); border-color: rgba(52, 211, 153, 0.5); color: #A7F3D0;">☁️ 지금 시트에 저장</button>
-          <button type="button" id="btnApiSettings" class="btn-admin-action" style="background: rgba(59, 130, 246, 0.22); border-color: rgba(96, 165, 250, 0.5); color: #BFDBFE;">🔗 시트 연동 설정</button>
+          <button type="button" id="btnPushSheet" class="btn-admin-action" style="background: rgba(16, 185, 129, 0.22); border-color: rgba(52, 211, 153, 0.5); color: #A7F3D0;">☁️ 지금 동기화 저장</button>
+          <button type="button" id="btnApiSettings" class="btn-admin-action" style="background: rgba(59, 130, 246, 0.22); border-color: rgba(96, 165, 250, 0.5); color: #BFDBFE;">🔗 동기화 연동 설정</button>
           <button type="button" id="btnChangePin" class="btn-admin-action">비밀번호 변경</button>
           <button type="button" id="btnFactoryReset" class="btn-admin-action btn-admin-danger">기본 데이터로 복구</button>
           <button type="button" id="btnExitAdmin" class="btn-admin-action btn-admin-exit">편집 종료</button>
@@ -1001,14 +1001,14 @@
     </div>
   </div>
 
-  <!-- 5-2. 구글 시트 연동 설정 모달 -->
+  <!-- 5-2. 동기화 연동 설정 모달 -->
   <div id="apiModal" class="modal-overlay" role="dialog" aria-modal="true">
     <div class="modal-box">
-      <h3 class="modal-title">구글 시트(Apps Script) 연동 설정</h3>
-      <p class="modal-desc">Apps Script 웹 앱 배포 URL(.../exec)을 입력하면 편집 내용이 구글 시트에 자동 저장되어 모든 직원 기기에 실시간 반영됩니다.</p>
+      <h3 class="modal-title">실시간 동기화 연동 설정</h3>
+      <p class="modal-desc">웹 앱 배포 URL(.../exec)을 입력하면 편집 내용이 자동 저장되어 모든 직원 기기에 실시간 동기화됩니다.</p>
       <label for="apiUrlInput" class="modal-field-label">웹 앱 URL</label>
       <input id="apiUrlInput" type="url" class="modal-input" placeholder="https://script.google.com/macros/s/.../exec" />
-      <div id="apiError" class="modal-error">올바른 Apps Script 웹 앱 URL을 입력해 주세요.</div>
+      <div id="apiError" class="modal-error">올바른 연동 URL을 입력해 주세요.</div>
       <div class="modal-actions">
         <button type="button" id="apiCancelBtn" class="btn-modal btn-modal-cancel">취소</button>
         <button type="button" id="apiSaveBtn" class="btn-modal btn-modal-ok">저장 및 연결</button>
@@ -1322,14 +1322,14 @@
         if (!url) {
           setSyncStatus('', '', '');
           if (showSuccessToast) {
-            showToast('구글 시트 URL이 아직 연결되지 않았습니다.');
+            showToast('동기화 URL이 아직 연결되지 않았습니다.');
           }
           return Promise.resolve(false);
         }
         if (isSyncing) return Promise.resolve(false);
         isSyncing = true;
         if (refreshBtn) refreshBtn.classList.add('spinning');
-        setSyncStatus('loading', '구글 시트에서 최신 목록 불러오는 중...', '');
+        setSyncStatus('loading', '최신 목록 동기화 중...', '');
 
         const sep = url.indexOf('?') === -1 ? '?' : '&';
         return fetch(url + sep + 't=' + Date.now(), { method: 'GET', redirect: 'follow' })
@@ -1349,17 +1349,17 @@
               }
               saveLocalState();
               renderAll();
-              setSyncStatus('ok', '구글 시트 동기화됨', data.updatedAt ? '수정: ' + data.updatedAt : '');
+              setSyncStatus('ok', '동기화 완료', data.updatedAt ? '수정: ' + data.updatedAt : '');
               if (showSuccessToast) showToast('최신 체크리스트를 불러왔습니다.');
             } else {
-              setSyncStatus('ok', '구글 시트 연결됨 (기본 목록 표시 중)', '');
-              if (showSuccessToast) showToast('시트에 저장된 데이터가 없어 기본 목록을 표시합니다.');
+              setSyncStatus('ok', '동기화 연결됨 (기본 목록 표시 중)', '');
+              if (showSuccessToast) showToast('저장된 동기화 데이터가 없어 기본 목록을 표시합니다.');
             }
             return true;
           })
           .catch(function () {
-            setSyncStatus('error', '시트 연결 실패 (저장된 목록 표시 중)', '');
-            if (showSuccessToast) showToast('시트 불러오기에 실패했습니다. 네트워크나 배포 설정을 확인해 주세요.');
+            setSyncStatus('error', '동기화 연결 실패 (저장된 목록 표시 중)', '');
+            if (showSuccessToast) showToast('동기화에 실패했습니다. 네트워크나 연동 설정을 확인해 주세요.');
             return false;
           })
           .finally(function () {
@@ -1375,7 +1375,7 @@
           return Promise.resolve(false);
         }
         const pinToUse = sessionAdminPin || state.adminPin || '0000';
-        setSyncStatus('loading', '구글 시트에 저장하는 중...', '');
+        setSyncStatus('loading', '동기화 저장 중...', '');
         return apiPost({
           action: 'saveConfig',
           pin: pinToUse,
@@ -1388,13 +1388,13 @@
             if (!data || !data.ok) {
               throw new Error((data && data.message) || '저장 실패');
             }
-            setSyncStatus('ok', '구글 시트에 저장됨', data.updatedAt ? '수정: ' + data.updatedAt : '');
-            showToast(customSuccessMsg ? customSuccessMsg + ' (시트 동기화 완료)' : '구글 시트에 저장되었습니다.');
+            setSyncStatus('ok', '동기화 완료', data.updatedAt ? '수정: ' + data.updatedAt : '');
+            showToast(customSuccessMsg ? customSuccessMsg + ' (동기화 완료)' : '동기화 완료되었습니다.');
             return true;
           })
           .catch(function (err) {
-            setSyncStatus('error', '시트 저장 실패 (로컬만 저장됨)', '');
-            showToast('시트 저장 실패: ' + (err && err.message ? err.message : '네트워크 오류'));
+            setSyncStatus('error', '동기화 실패 (이 기기에만 저장됨)', '');
+            showToast('동기화 실패: ' + (err && err.message ? err.message : '네트워크 오류'));
             return false;
           });
       }
@@ -1961,10 +1961,10 @@
 
         document.getElementById('btnPushSheet').addEventListener('click', function () {
           if (!getApiUrl()) {
-            showToast('먼저 [🔗 시트 연동 설정]에서 웹 앱 URL을 입력해 주세요.');
+            showToast('먼저 [🔗 동기화 연동 설정]에서 연동 URL을 입력해 주세요.');
             return;
           }
-          pushConfigToSheet('현재 목록을 구글 시트에 저장했습니다.');
+          pushConfigToSheet('');
         });
 
         document.getElementById('btnApiSettings').addEventListener('click', function () {
@@ -1992,7 +1992,7 @@
           }
           closeModal('apiModal');
           if (val) {
-            showToast('연동 URL이 저장되었습니다. 시트와 동기화합니다.');
+            showToast('연동 URL이 저장되었습니다. 최신 목록을 동기화합니다.');
             syncFromSheet(false);
           } else {
             setSyncStatus('', '', '');
@@ -2048,7 +2048,7 @@
               sessionAdminPin = val;
               saveLocalState();
               closeModal('changePinModal');
-              showToast('관리자 비밀번호가 구글 시트에 반영되었습니다.');
+              showToast('관리자 비밀번호가 변경 및 동기화되었습니다.');
             })
             .catch(function (err) {
               showToast('비밀번호 변경 실패: ' + (err && err.message ? err.message : '네트워크 오류'));
