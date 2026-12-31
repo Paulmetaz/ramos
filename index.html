@@ -144,6 +144,72 @@
       transform: scale(0.96);
     }
 
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .btn-header-refresh {
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      border: 1.5px solid var(--border);
+      background: var(--white);
+      color: var(--charcoal);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      box-shadow: var(--shadow-sm);
+      transition: all 0.15s ease;
+    }
+
+    .btn-header-refresh:active {
+      transform: scale(0.92);
+    }
+
+    .btn-header-refresh.spinning {
+      animation: spin360 0.8s linear infinite;
+    }
+
+    @keyframes spin360 {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    .sync-status-row {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 9px;
+      padding-top: 8px;
+      border-top: 1px solid #F1EDE7;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+
+    .sync-status-row.show {
+      display: flex;
+    }
+
+    .sync-dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #9CA3AF;
+      margin-right: 5px;
+      vertical-align: middle;
+    }
+
+    .sync-dot.ok { background: #10B981; }
+    .sync-dot.loading { background: #F59E0B; }
+    .sync-dot.error { background: #EF4444; }
+
     /* 메인 콘텐츠 */
     .main-content {
       padding: 14px 16px 0;
@@ -803,10 +869,13 @@
           <p class="brand-sub">춘천점 알바 인수인계 가이드</p>
         </div>
       </div>
-      <button type="button" id="btnHeaderAdmin" class="btn-header-admin">
-        <span>⚙️</span>
-        <span id="headerAdminLabel">관리자</span>
-      </button>
+      <div class="header-actions">
+        <button type="button" id="btnRefreshSync" class="btn-header-refresh" title="최신 목록 불러오기" aria-label="최신 목록 불러오기">🔄</button>
+        <button type="button" id="btnHeaderAdmin" class="btn-header-admin">
+          <span>⚙️</span>
+          <span id="headerAdminLabel">관리자</span>
+        </button>
+      </div>
     </header>
 
     <main class="main-content">
@@ -818,6 +887,8 @@
         <div class="admin-toolbar-actions">
           <button type="button" id="btnAddCategory" class="btn-admin-action btn-admin-primary">+ 새 분류 추가</button>
           <button type="button" id="btnEditNotice" class="btn-admin-action">✏️ 공지 카드 수정</button>
+          <button type="button" id="btnPushSheet" class="btn-admin-action" style="background: rgba(16, 185, 129, 0.22); border-color: rgba(52, 211, 153, 0.5); color: #A7F3D0;">☁️ 지금 시트에 저장</button>
+          <button type="button" id="btnApiSettings" class="btn-admin-action" style="background: rgba(59, 130, 246, 0.22); border-color: rgba(96, 165, 250, 0.5); color: #BFDBFE;">🔗 시트 연동 설정</button>
           <button type="button" id="btnChangePin" class="btn-admin-action">비밀번호 변경</button>
           <button type="button" id="btnFactoryReset" class="btn-admin-action btn-admin-danger">기본 데이터로 복구</button>
           <button type="button" id="btnExitAdmin" class="btn-admin-action btn-admin-exit">편집 종료</button>
@@ -835,6 +906,10 @@
         </div>
         <div class="progress-track">
           <div id="progressFill" class="progress-fill"></div>
+        </div>
+        <div id="syncStatusRow" class="sync-status-row">
+          <span><span id="syncDot" class="sync-dot"></span><span id="syncStatusText">동기화 대기</span></span>
+          <span id="syncTimeText"></span>
         </div>
       </section>
 
@@ -926,6 +1001,21 @@
     </div>
   </div>
 
+  <!-- 5-2. 구글 시트 연동 설정 모달 -->
+  <div id="apiModal" class="modal-overlay" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <h3 class="modal-title">구글 시트(Apps Script) 연동 설정</h3>
+      <p class="modal-desc">Apps Script 웹 앱 배포 URL(.../exec)을 입력하면 편집 내용이 구글 시트에 자동 저장되어 모든 직원 기기에 실시간 반영됩니다.</p>
+      <label for="apiUrlInput" class="modal-field-label">웹 앱 URL</label>
+      <input id="apiUrlInput" type="url" class="modal-input" placeholder="https://script.google.com/macros/s/.../exec" />
+      <div id="apiError" class="modal-error">올바른 Apps Script 웹 앱 URL을 입력해 주세요.</div>
+      <div class="modal-actions">
+        <button type="button" id="apiCancelBtn" class="btn-modal btn-modal-cancel">취소</button>
+        <button type="button" id="apiSaveBtn" class="btn-modal btn-modal-ok">저장 및 연결</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 6. 공통 확인 모달 -->
   <div id="confirmModal" class="modal-overlay" role="dialog" aria-modal="true">
     <div class="modal-box">
@@ -945,19 +1035,164 @@
     (function () {
       'use strict';
 
-      const STORAGE_KEY = 'ramos_burger_handover_v4';
+      // ▼ 2단계에서 복사한 Google Apps Script 웹 앱 URL을 따옴표 안에 붙여넣으세요
+      const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbyhWidx-9yG8wcD9hXo_ySZN87GtWDqdX26na-BS-EirI9h3HVKrm8I2H3VrtNxiwOP/exec';
+
+      const DATA_VERSION = '20270101_v6_sheets';
+      const STORAGE_KEY = 'ramos_burger_handover_' + DATA_VERSION;
+      const CHECKS_KEY = 'ramos_burger_checks_personal';
+      const CUSTOM_API_KEY = 'ramos_burger_custom_api_url';
+
+      /* __DEFAULT_CONFIG_START__ */
+      const DEFAULT_CONFIG = {
+        notice: {
+          title1: '⭐ 필수 업무 우선순위',
+          body1: '1. 손님 안내 → 2. 계산 & 기타 정리 → 3. 메뉴 서빙 → 4. 테이블 정리 및 설거지 → 5. 재료 준비',
+          title2: '📌 라모스버거 덕목',
+          body2: [
+            '● 정해진 룰 지켜주세요 (시간 약속 / 인사 / 메뉴설명 / 복장)',
+            '● 친절하다는 말이 맛있다는 말보다 중요!'
+          ].join('\n')
+        },
+        categories: [
+          {
+            id: 'cat_basic',
+            name: '기본 체크',
+            icon: '📋',
+            type: 'basic',
+            items: [
+              { id: 'basic_1', text: '인사 통일하기 (입장 시: "안녕하세요, 라모스버거입니다!" / 퇴장 시: "고맙습니다. 안녕히 가세요!")' },
+              { id: 'basic_2', text: '테이블 청소 시 의자·소파 및 테이블 아래까지 함께 확인 및 청소' },
+              { id: 'basic_3', text: '셀프바(얼음 교체/피클/할라피뇨/케첩/물통) 및 화장실 오가며 수시 점검' },
+              { id: 'basic_4', text: '네이버 예약 및 배달 손님 연락·재확인 놓치지 않기' },
+              { id: 'basic_5', text: '손님 퇴장 시 테이블 즉시 정리 후 대기 손님 바로 안내 (주문 밀릴 경우 소요 시간 미리 안내)' },
+              { id: 'basic_6', text: '오픈·마감 체크리스트 습관적 체크 금지, 항목별 직접 확인 후 작업 진행' },
+              { id: 'basic_7', text: '근무 중 재고 부족이나 장비 이상 등 특이사항 발생 시 즉시 공유' },
+              { id: 'basic_8', text: '스케줄 변경 시 직원끼리·파트끼리 조율 후 최소 2주 전 공유, 브레이크타임은 확인 후 진행' }
+            ]
+          },
+          {
+            id: 'cat_serving',
+            name: '서빙',
+            icon: '🍽️',
+            type: 'normal',
+            items: [
+              { id: 'serv_1', text: '손님 주문 안내 및 응대 시 밝은 인사와 친절한 메뉴 설명' },
+              { id: 'serv_2', text: '테이블 바닥 및 의자 청소, 아기의자 청소 및 정리' },
+              { id: 'serv_3', text: '테이블 포크/나이프 충전 (테이블 정리 시 수시 확인)' },
+              { id: 'serv_4', text: '팝콘 튀기기 (기존 팝콘 통 1/2 이하 시)' },
+              { id: 'serv_5', text: '우유, 소프트믹스 충전 (손님 없을 때 냉장고 안쪽 바닥 정리정돈)' },
+              { id: 'serv_6', text: '거울·창문·입구문 유리 닦기 (마른수건 & 워셔액 이용)' },
+              { id: 'serv_7', text: '맥주 가스 잠금 확인 및 탄산음료 기기 시럽 체크 및 교체' },
+              { id: 'serv_8', text: '식탁청소용세제 부족시 충전' }
+            ]
+          },
+          {
+            id: 'cat_burger',
+            name: '햄버거, 사이드 메뉴',
+            icon: '🍔',
+            type: 'normal',
+            items: [
+              { id: 'burg_1', text: '[버거 제공 전 30초 점검] 모양이 사진을 찍을 만큼 예쁘고 맛있게 보이는지 확인' },
+              { id: 'burg_2', text: '[버거 제공 전 30초 점검] 메뉴와 접시가 박수를 칠 만큼 깨끗하고 깔끔한지 확인' },
+              { id: 'burg_3', text: '[사이드 제공 전 20초 점검] 모양이 정갈하고 맛있게 보이는지 확인' },
+              { id: 'burg_4', text: '[사이드 제공 전 20초 점검] 어니언링과 사이드가 바삭하고 기름이 잘 제거되었는지 확인' },
+              { id: 'burg_5', text: '햄버거 종류별 넣어야 하는 소스, 재료 수시로 확인' },
+              { id: 'burg_6', text: '감자튀김 사이즈 별, 고구마튀김 담는 틀 크기 확인' },
+              { id: 'burg_7', text: '사이드 마다 튀기는 시간대 확인' }
+            ]
+          },
+          {
+            id: 'cat_dish',
+            name: '설거지',
+            icon: '🫧',
+            type: 'normal',
+            items: [
+              { id: 'dish_1', text: '식기류 애벌 세척 후 식기세척기/세제 세척' },
+              { id: 'dish_2', text: '조리도구·트레이·집게 등 기름기 완전 제거 후 제자리 정리' },
+              { id: 'dish_3', text: '싱크대 거름망 음식물 비우기' }
+            ]
+          },
+          {
+            id: 'cat_parking',
+            name: '야외 주차공간 청소',
+            icon: '🚗',
+            type: 'normal',
+            items: [
+              { id: 'park_1', text: '야외 주차장 및 매장 입구 주변 쓰레기·담배꽁초 수거' },
+              { id: 'park_2', text: '입간판·야외 공간 정리정돈' },
+              { id: 'park_3', text: '낙엽·눈·빗물 등 계절별 이물질 정리 및 미끄럼 주의 확인' }
+            ]
+          },
+          {
+            id: 'cat_trash',
+            name: '쓰레기 처리',
+            icon: '🗑️',
+            type: 'normal',
+            items: [
+              { id: 'trash_1', text: '일반 쓰레기 / 재활용(캔·병·유리·플라스틱·박스) / 음식물 쓰레기 분리배출' },
+              { id: 'trash_2', text: '홀·주방·화장실 쓰레기통 비우기 및 새 봉투 교체' },
+              { id: 'trash_3', text: '오후에 지정 배출 장소로 쓰레기 배출 (입구 앞 전봇대)' }
+            ]
+          },
+          {
+            id: 'cat_restroom',
+            name: '화장실 청소',
+            icon: '🚻',
+            type: 'normal',
+            items: [
+              { id: 'rest_1', text: '유리, 바닥에 스프레이건으로 물기 적신 후 락스 뿌리기' },
+              { id: 'rest_2', text: '화장실 휴지통 비우기 및 새 봉투 교체' },
+              { id: 'rest_3', text: '청소 솔로 바닥 청소' },
+              { id: 'rest_4', text: '바닥 머리카락·휴지 제거 및 물기 정리' },
+              { id: 'rest_5', text: '화장지 잔량 확인 및 보충(각 화장실당 최대 5개) 및 악취 여부 최종 점검' }
+            ]
+          },
+          {
+            id: 'cat_closing',
+            name: '정리 및 마감',
+            icon: '🌙',
+            type: 'closing',
+            mandatoryItems: [
+              { id: 'close_m_1', text: '마감 시 홀 내 TV 전원 끄기' },
+              { id: 'close_m_2', text: '창가쪽 램프 등 끄기' },
+              { id: 'close_m_3', text: '에어컨, 난방기 끄기' },
+              { id: 'close_m_4', text: '음악 라디오 연결된 태블릿 재생 끄기' },
+              { id: 'close_m_5', text: '연말엔 크리스마스 트리 전구등 끄기' }
+            ],
+            items: [
+              { id: 'close_1', text: '가게 내부에 소등 안한 조명 있는지 확인' }
+            ]
+          }
+        ]
+      };
+      /* __DEFAULT_CONFIG_END__ */
+
+      function deepClone(obj) {
+        return JSON.parse(JSON.stringify(obj));
+      }
+
+      function isValidApiUrl(url) {
+        if (!url || typeof url !== 'string') return false;
+        const trimmed = url.trim();
+        if (!trimmed) return false;
+        if (trimmed.indexOf('여기에_복사한_URL') !== -1) return false;
+        return /^https:\/\/script\.google\.com\/macros\/s\//.test(trimmed);
+      }
+
+      function getApiUrl() {
+        try {
+          const custom = localStorage.getItem(CUSTOM_API_KEY);
+          if (isValidApiUrl(custom)) return custom.trim();
+        } catch (e) {
+          // ignore
+        }
+        if (isValidApiUrl(DEFAULT_API_URL)) return DEFAULT_API_URL.trim();
+        return '';
+      }
 
       function createDefaultNotice() {
-        return {
-          title1: '⭐ 필수 업무 우선순위',
-          body1: '1. 메뉴 서빙 → 2. 손님 안내 → 3. 계산 및 포인트 적립 → 4. 테이블 정리 및 설거지 → 5. 재료 준비',
-          title2: '📌 라모스버거 3가지 기본 원칙',
-          body2: [
-            '① 정해진 룰 지키기 (시간 약속 / 인사 / 메뉴설명 / 복장)',
-            '② 본인 일이 끝나면 옆 사람 일 돕기',
-            '③ 손님이 요청하기 전에 먼저 생각하고 행동하기'
-          ].join('\n')
-        };
+        return deepClone(DEFAULT_CONFIG.notice);
       }
 
       function createDefaultState() {
@@ -965,169 +1200,209 @@
           adminPin: '0000',
           notice: createDefaultNotice(),
           checks: {},
-          categories: [
-            {
-              id: 'cat_basic',
-              name: '기본 체크',
-              icon: '📋',
-              type: 'basic',
-              items: [
-                { id: 'basic_1', text: '인사 통일하기 (입장 시: "안녕하세요, 라모스버거입니다!" / 퇴장 시: "고맙습니다. 안녕히 가세요!")' },
-                { id: 'basic_2', text: '테이블 청소 시 의자·소파 및 테이블 아래까지 함께 확인 및 청소' },
-                { id: 'basic_3', text: '셀프바(얼음 교체/피클/할라피뇨/케첩/물통) 및 화장실 오가며 수시 점검' },
-                { id: 'basic_4', text: '네이버 예약 및 배달 손님 연락·재확인 놓치지 않기' },
-                { id: 'basic_5', text: '손님 퇴장 시 테이블 즉시 정리 후 대기 손님 바로 안내 (주문 밀릴 경우 소요 시간 미리 안내)' },
-                { id: 'basic_6', text: '오픈·마감 체크리스트 습관적 체크 금지, 항목별 직접 확인 후 작업 진행' },
-                { id: 'basic_7', text: '근무 중 재고 부족이나 장비 이상 등 특이사항 발생 시 즉시 공유' },
-                { id: 'basic_8', text: '스케줄 변경 시 직원끼리·파트끼리 조율 후 최소 2주 전 공유, 브레이크타임은 확인 후 진행' }
-              ]
-            },
-            {
-              id: 'cat_serving',
-              name: '서빙',
-              icon: '🍽️',
-              type: 'normal',
-              items: [
-                { id: 'serv_1', text: '손님 주문 안내 및 응대 시 밝은 인사와 친절한 메뉴 설명' },
-                { id: 'serv_2', text: '테이블 바닥 및 의자 청소, 아기의자 청소 및 정리' },
-                { id: 'serv_3', text: '테이블 포크/나이프 충전 (테이블 정리 시 수시 확인)' },
-                { id: 'serv_4', text: '팝콘 튀기기 (기존 팝콘 통 1/2 이하 시)' },
-                { id: 'serv_5', text: '캔 음료수 및 병맥주 충전 (손님 없을 때 냉장고 안쪽 바닥 정리정돈)' },
-                { id: 'serv_6', text: '거울·창문·냉장고 유리 닦기 (신문지 & 워셔액 이용)' },
-                { id: 'serv_7', text: '맥주 가스 잠금 확인 및 탄산음료 기기 시럽 체크 및 교체' }
-              ]
-            },
-            {
-              id: 'cat_burger',
-              name: '햄버거, 사이드 메뉴',
-              icon: '🍔',
-              type: 'normal',
-              items: [
-                { id: 'burg_1', text: '[버거 제공 전 30초 점검] 모양이 사진을 찍을 만큼 예쁘고 맛있게 보이는지 확인' },
-                { id: 'burg_2', text: '[버거 제공 전 30초 점검] 메뉴와 접시가 박수를 칠 만큼 깨끗하고 깔끔한지 확인' },
-                { id: 'burg_3', text: '[사이드 제공 전 20초 점검] 모양이 정갈하고 맛있게 보이는지 확인' },
-                { id: 'burg_4', text: '[사이드 제공 전 20초 점검] 어니언링과 사이드가 바삭하고 기름이 잘 제거되었는지 확인' }
-              ]
-            },
-            {
-              id: 'cat_dish',
-              name: '설거지',
-              icon: '🫧',
-              type: 'normal',
-              items: [
-                { id: 'dish_1', text: '식기류 애벌 세척 후 식기세척기/세제 세척 및 물기 건조' },
-                { id: 'dish_2', text: '조리도구·트레이·집게 등 기름기 완전 제거 후 제자리 정리' },
-                { id: 'dish_3', text: '싱크대 거름망 음식물 비우기 및 주변 물기 깔끔하게 닦기' }
-              ]
-            },
-            {
-              id: 'cat_parking',
-              name: '야외 주차공간 청소',
-              icon: '🚗',
-              type: 'normal',
-              items: [
-                { id: 'park_1', text: '야외 주차장 및 매장 입구 주변 쓰레기·담배꽁초 수거' },
-                { id: 'park_2', text: '입간판·외부 화분·야외 공간 정리정돈' },
-                { id: 'park_3', text: '낙엽·눈·빗물 등 계절별 이물질 정리 및 미끄럼 주의 확인' }
-              ]
-            },
-            {
-              id: 'cat_trash',
-              name: '쓰레기 처리',
-              icon: '🗑️',
-              type: 'normal',
-              items: [
-                { id: 'trash_1', text: '일반 쓰레기 / 재활용(캔·병·플라스틱·박스) / 음식물 쓰레기 분리배출' },
-                { id: 'trash_2', text: '홀·주방·화장실 쓰레기통 비우기 및 새 봉투 교체' },
-                { id: 'trash_3', text: '마감 시 지정 배출 장소로 쓰레기 배출' }
-              ]
-            },
-            {
-              id: 'cat_restroom',
-              name: '화장실 청소',
-              icon: '🚻',
-              type: 'normal',
-              items: [
-                { id: 'rest_1', text: '변기·세면대·거울 물기 및 얼룩 닦기' },
-                { id: 'rest_2', text: '화장지·핸드타월·손세정제 잔량 확인 및 보충' },
-                { id: 'rest_3', text: '화장실 휴지통 비우기 및 새 봉투 교체' },
-                { id: 'rest_4', text: '바닥 머리카락·휴지 제거 및 물기 정리' },
-                { id: 'rest_5', text: '환풍기 작동 및 악취 여부 최종 점검' }
-              ]
-            },
-            {
-              id: 'cat_closing',
-              name: '정리 및 마감',
-              icon: '🌙',
-              type: 'closing',
-              mandatoryItems: [
-                { id: 'close_m_1', text: '마감 시 홀 내 TV 전원 끄기' },
-                { id: 'close_m_2', text: '창가쪽 램프 등 끄기' },
-                { id: 'close_m_3', text: '에어컨, 난방기 끄기' },
-                { id: 'close_m_4', text: '음악 라디오 연결된 태블릿 재생 끄기' },
-                { id: 'close_m_5', text: '연말엔 크리스마스 트리 전구등 끄기' }
-              ],
-              items: [
-                { id: 'close_1', text: '가스 밸브 및 주방 화구/튀김기 전원 완전 차단 확인' },
-                { id: 'close_2', text: '포스(POS) 마감 정산 및 시재 확인' },
-                { id: 'close_3', text: '출입문·창문 시건장치 잠금 최종 확인' }
-              ]
-            }
-          ]
+          categories: deepClone(DEFAULT_CONFIG.categories)
         };
       }
 
+      function sanitizeNotice(rawNotice) {
+        const defNotice = createDefaultNotice();
+        const n = rawNotice && typeof rawNotice === 'object' ? rawNotice : {};
+        return {
+          title1: typeof n.title1 === 'string' ? n.title1 : defNotice.title1,
+          body1: typeof n.body1 === 'string' ? n.body1 : defNotice.body1,
+          title2: typeof n.title2 === 'string' ? n.title2 : defNotice.title2,
+          body2: typeof n.body2 === 'string' ? n.body2 : defNotice.body2
+        };
+      }
+
+      function sanitizeCategories(cats) {
+        return cats.map(function (cat) {
+          const out = {
+            id: cat.id || 'cat_' + Date.now() + Math.random(),
+            name: cat.name || '분류',
+            icon: cat.icon || '📋',
+            type: cat.type || 'normal',
+            items: Array.isArray(cat.items) ? cat.items : []
+          };
+          if (out.type === 'closing') {
+            out.mandatoryItems = Array.isArray(cat.mandatoryItems) ? cat.mandatoryItems : [];
+          }
+          return out;
+        });
+      }
+
       function loadState() {
+        let personalChecks = {};
+        try {
+          const rawChecks = localStorage.getItem(CHECKS_KEY);
+          if (rawChecks) personalChecks = JSON.parse(rawChecks) || {};
+        } catch (e) {
+          personalChecks = {};
+        }
+
         try {
           const raw = localStorage.getItem(STORAGE_KEY);
-          if (!raw) return createDefaultState();
+          if (!raw) {
+            const def = createDefaultState();
+            def.checks = personalChecks;
+            return def;
+          }
           const parsed = JSON.parse(raw);
-          if (!parsed || !Array.isArray(parsed.categories)) return createDefaultState();
-          const defNotice = createDefaultNotice();
-          const savedNotice = parsed.notice && typeof parsed.notice === 'object' ? parsed.notice : {};
+          if (!parsed || !Array.isArray(parsed.categories)) {
+            const def = createDefaultState();
+            def.checks = personalChecks;
+            return def;
+          }
           return {
             adminPin: typeof parsed.adminPin === 'string' && parsed.adminPin.length === 4 ? parsed.adminPin : '0000',
-            notice: {
-              title1: typeof savedNotice.title1 === 'string' ? savedNotice.title1 : defNotice.title1,
-              body1: typeof savedNotice.body1 === 'string' ? savedNotice.body1 : defNotice.body1,
-              title2: typeof savedNotice.title2 === 'string' ? savedNotice.title2 : defNotice.title2,
-              body2: typeof savedNotice.body2 === 'string' ? savedNotice.body2 : defNotice.body2
-            },
-            checks: parsed.checks && typeof parsed.checks === 'object' ? parsed.checks : {},
-            categories: parsed.categories.map(function (cat) {
-              const out = {
-                id: cat.id || 'cat_' + Date.now() + Math.random(),
-                name: cat.name || '분류',
-                icon: cat.icon || '📋',
-                type: cat.type || 'normal',
-                items: Array.isArray(cat.items) ? cat.items : []
-              };
-              if (out.type === 'closing') {
-                out.mandatoryItems = Array.isArray(cat.mandatoryItems) ? cat.mandatoryItems : [];
-              }
-              return out;
-            })
+            notice: sanitizeNotice(parsed.notice),
+            checks: parsed.checks && typeof parsed.checks === 'object' ? parsed.checks : personalChecks,
+            categories: sanitizeCategories(parsed.categories)
           };
         } catch (e) {
-          return createDefaultState();
+          const def = createDefaultState();
+          def.checks = personalChecks;
+          return def;
         }
       }
 
       let state = loadState();
       let isAdmin = false;
+      let sessionAdminPin = '';
       let activeCategoryId = 'all';
       let switchMode = 'off'; // 'off' | 'on'
       let editingCategoryId = null;
       let itemModalContext = null; // { categoryId, listKey: 'items'|'mandatoryItems', itemId: string|null }
       let confirmHandler = null;
       let toastTimer = null;
+      let isSyncing = false;
 
-      function saveState() {
+      function saveLocalState() {
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          localStorage.setItem(CHECKS_KEY, JSON.stringify(state.checks || {}));
         } catch (e) {
           // ignore storage quota errors
         }
+      }
+
+      function setSyncStatus(statusType, text, timeStr) {
+        const row = document.getElementById('syncStatusRow');
+        const dot = document.getElementById('syncDot');
+        const txt = document.getElementById('syncStatusText');
+        const timeEl = document.getElementById('syncTimeText');
+        if (!row) return;
+        if (!statusType) {
+          row.classList.remove('show');
+          return;
+        }
+        row.classList.add('show');
+        dot.className = 'sync-dot ' + statusType;
+        txt.textContent = text || '';
+        timeEl.textContent = timeStr || '';
+      }
+
+      function apiPost(payload) {
+        const url = getApiUrl();
+        if (!url) return Promise.resolve({ ok: false, error: 'NO_URL' });
+        return fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          redirect: 'follow',
+          body: JSON.stringify(payload)
+        }).then(function (res) {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return res.json();
+        });
+      }
+
+      function syncFromSheet(showSuccessToast) {
+        const url = getApiUrl();
+        const refreshBtn = document.getElementById('btnRefreshSync');
+        if (!url) {
+          setSyncStatus('', '', '');
+          if (showSuccessToast) {
+            showToast('구글 시트 URL이 아직 연결되지 않았습니다.');
+          }
+          return Promise.resolve(false);
+        }
+        if (isSyncing) return Promise.resolve(false);
+        isSyncing = true;
+        if (refreshBtn) refreshBtn.classList.add('spinning');
+        setSyncStatus('loading', '구글 시트에서 최신 목록 불러오는 중...', '');
+
+        const sep = url.indexOf('?') === -1 ? '?' : '&';
+        return fetch(url + sep + 't=' + Date.now(), { method: 'GET', redirect: 'follow' })
+          .then(function (res) {
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            return res.json();
+          })
+          .then(function (data) {
+            if (!data || !data.ok) {
+              throw new Error((data && data.message) || '동기화 응답 오류');
+            }
+            if (data.hasData && data.config && Array.isArray(data.config.categories)) {
+              state.notice = sanitizeNotice(data.config.notice);
+              state.categories = sanitizeCategories(data.config.categories);
+              if (activeCategoryId !== 'all' && !state.categories.some(function (c) { return c.id === activeCategoryId; })) {
+                activeCategoryId = 'all';
+              }
+              saveLocalState();
+              renderAll();
+              setSyncStatus('ok', '구글 시트 동기화됨', data.updatedAt ? '수정: ' + data.updatedAt : '');
+              if (showSuccessToast) showToast('최신 체크리스트를 불러왔습니다.');
+            } else {
+              setSyncStatus('ok', '구글 시트 연결됨 (기본 목록 표시 중)', '');
+              if (showSuccessToast) showToast('시트에 저장된 데이터가 없어 기본 목록을 표시합니다.');
+            }
+            return true;
+          })
+          .catch(function () {
+            setSyncStatus('error', '시트 연결 실패 (저장된 목록 표시 중)', '');
+            if (showSuccessToast) showToast('시트 불러오기에 실패했습니다. 네트워크나 배포 설정을 확인해 주세요.');
+            return false;
+          })
+          .finally(function () {
+            isSyncing = false;
+            if (refreshBtn) refreshBtn.classList.remove('spinning');
+          });
+      }
+
+      function pushConfigToSheet(customSuccessMsg) {
+        const url = getApiUrl();
+        if (!url) {
+          if (customSuccessMsg) showToast(customSuccessMsg);
+          return Promise.resolve(false);
+        }
+        const pinToUse = sessionAdminPin || state.adminPin || '0000';
+        setSyncStatus('loading', '구글 시트에 저장하는 중...', '');
+        return apiPost({
+          action: 'saveConfig',
+          pin: pinToUse,
+          config: {
+            notice: state.notice,
+            categories: state.categories
+          }
+        })
+          .then(function (data) {
+            if (!data || !data.ok) {
+              throw new Error((data && data.message) || '저장 실패');
+            }
+            setSyncStatus('ok', '구글 시트에 저장됨', data.updatedAt ? '수정: ' + data.updatedAt : '');
+            showToast(customSuccessMsg ? customSuccessMsg + ' (시트 동기화 완료)' : '구글 시트에 저장되었습니다.');
+            return true;
+          })
+          .catch(function (err) {
+            setSyncStatus('error', '시트 저장 실패 (로컬만 저장됨)', '');
+            showToast('시트 저장 실패: ' + (err && err.message ? err.message : '네트워크 오류'));
+            return false;
+          });
+      }
+
+      function commitAdminChange(toastMsg) {
+        saveLocalState();
+        renderAll();
+        pushConfigToSheet(toastMsg);
       }
 
       function escapeHtml(str) {
@@ -1146,7 +1421,7 @@
         clearTimeout(toastTimer);
         toastTimer = setTimeout(function () {
           el.classList.remove('show');
-        }, 2000);
+        }, 2300);
       }
 
       function openModal(id) {
@@ -1242,16 +1517,13 @@
         const softBg = isOff ? '#FEF2F2' : '#ECFDF5';
         const softBorder = isOff ? '#FECACA' : '#A7F3D0';
 
-        // 단일 스위치
         const singleBarX = isOff ? 64 : 20;
         const singleTextX = isOff ? 40 : 48;
 
-        // 측면 보기 기울기 (OFF: 오른쪽이 위로 ↑, ON: 왼쪽이 위로 ↑)
         const rockerLine = isOff
           ? '<line x1="206" y1="54" x2="264" y2="41" stroke="' + accent + '" stroke-width="4" stroke-linecap="round"/><circle cx="264" cy="41" r="3.5" fill="' + accent + '"/>'
           : '<line x1="206" y1="41" x2="264" y2="54" stroke="' + accent + '" stroke-width="4" stroke-linecap="round"/><circle cx="206" cy="41" r="3.5" fill="' + accent + '"/>';
 
-        // 차단기 레버 위치
         const leverY = isOff ? 136 : 112;
         const arrowPath = isOff
           ? '<line x1="122" y1="112" x2="122" y2="146" stroke="#DC2626" stroke-width="3" stroke-linecap="round"/><polyline points="115,139 122,147 129,139" fill="none" stroke="#DC2626" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>'
@@ -1260,22 +1532,16 @@
         return (
           '<svg viewBox="0 0 380 302" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="스위치 및 차단기 도식화">' +
             '<rect x="2" y="2" width="376" height="298" rx="14" fill="#FAF8F5" stroke="#E5E0D8" stroke-width="1.5"/>' +
-
-            /* 상단 좌측: 단일 스위치 */
             '<text x="48" y="22" text-anchor="middle" font-size="10.5" font-weight="800" fill="#4B5563">단일 스위치</text>' +
             '<rect x="14" y="28" width="68" height="44" rx="9" fill="#E5E7EB" stroke="#CBD5E1" stroke-width="1.2"/>' +
             '<rect x="20" y="36" width="56" height="28" rx="5" fill="#FFFFFF" stroke="' + softBorder + '" stroke-width="1.2"/>' +
             '<rect x="' + singleBarX + '" y="39" width="7" height="22" rx="2.5" fill="' + accent + '"/>' +
             '<text x="' + singleTextX + '" y="54" text-anchor="middle" font-size="10.5" font-weight="800" fill="#1F2937">' + (isOff ? 'OFF' : 'ON') + '</text>' +
-
-            /* 상단 우측: 스위치 측면 보기 */
             '<rect x="176" y="16" width="188" height="56" rx="10" fill="' + softBg + '" stroke="' + softBorder + '" stroke-width="1.2"/>' +
             '<text x="190" y="33" font-size="10" font-weight="800" fill="' + accent + '">스위치 측면 보기 (' + (isOff ? 'OFF' : 'ON') + ')</text>' +
             '<line x1="204" y1="58" x2="266" y2="58" stroke="#CBD5E1" stroke-width="4" stroke-linecap="round"/>' +
             rockerLine +
             '<text x="278" y="54" font-size="10.5" font-weight="800" fill="#1F2937">' + (isOff ? '오른쪽이 위로 ↑' : '왼쪽이 위로 ↑') + '</text>' +
-
-            /* 중앙: 배선용 차단기 2개 */
             '<text x="190" y="96" text-anchor="middle" font-size="11" font-weight="800" fill="#1F2937">중앙 배선용 차단기 (2개)</text>' +
             arrowPath +
             '<rect x="142" y="102" width="96" height="58" rx="10" fill="#E5E7EB" stroke="#9CA3AF" stroke-width="1.5"/>' +
@@ -1285,8 +1551,6 @@
             '<rect x="204" y="' + leverY + '" width="16" height="12" rx="3" fill="' + accent + '"/>' +
             '<rect x="250" y="118" width="104" height="26" rx="13" fill="' + accent + '"/>' +
             '<text x="302" y="135" text-anchor="middle" font-size="10.5" font-weight="800" fill="#FFFFFF">' + (isOff ? 'OFF (아래로 ↓)' : 'ON (위로 ↑)') + '</text>' +
-
-            /* 하단 좌측: 왼쪽 6구 스위치함 */
             '<text x="98" y="182" text-anchor="middle" font-size="10.5" font-weight="800" fill="#374151">왼쪽 6구 스위치함</text>' +
             '<rect x="14" y="189" width="168" height="98" rx="10" fill="#ECEAE4" stroke="#D1CBC0" stroke-width="1.4"/>' +
             renderSwitchItemSvg(24, 198, '천장 1', mode, false) +
@@ -1295,8 +1559,6 @@
             renderSwitchItemSvg(106, 198, '미사용', mode, true) +
             renderSwitchItemSvg(106, 226, '미사용', mode, true) +
             renderSwitchItemSvg(106, 254, '미사용', mode, true) +
-
-            /* 하단 우측: 오른쪽 6구 스위치함 */
             '<text x="282" y="182" text-anchor="middle" font-size="10.5" font-weight="800" fill="#374151">오른쪽 6구 스위치함</text>' +
             '<rect x="198" y="189" width="168" height="98" rx="10" fill="#ECEAE4" stroke="#D1CBC0" stroke-width="1.4"/>' +
             renderSwitchItemSvg(208, 198, '천장 3', mode, false) +
@@ -1347,7 +1609,6 @@
 
           let bodyHtml = '';
 
-          // 1. 기본 체크 상단 다크 공지 배너
           if (cat.type === 'basic') {
             const notice = state.notice || createDefaultNotice();
             const lines = String(notice.body2 || '')
@@ -1375,7 +1636,6 @@
               '</div>';
           }
 
-          // 2. 정리 및 마감 상단 특별 카드 (5개 필수 확인 + 스위치 도식화)
           if (cat.type === 'closing') {
             const mandatory = Array.isArray(cat.mandatoryItems) ? cat.mandatoryItems : [];
             const isOff = switchMode === 'off';
@@ -1406,7 +1666,6 @@
               '</div>';
           }
 
-          // 3. 일반 체크리스트 항목
           bodyHtml +=
             '<div class="checklist-items">' +
               cat.items.map(function (item) {
@@ -1445,18 +1704,16 @@
       }
 
       function bindDynamicEvents(root) {
-        // 체크 토글
         root.querySelectorAll('[data-toggle-item]').forEach(function (btn) {
           btn.addEventListener('click', function () {
             const id = btn.getAttribute('data-toggle-item');
             state.checks[id] = !state.checks[id];
-            saveState();
+            saveLocalState();
             renderProgress();
             renderChecklist();
           });
         });
 
-        // 스위치 모드 전환
         root.querySelectorAll('[data-switch-mode]').forEach(function (btn) {
           btn.addEventListener('click', function () {
             switchMode = btn.getAttribute('data-switch-mode');
@@ -1464,12 +1721,10 @@
           });
         });
 
-        // 공지 카드 수정
         root.querySelectorAll('[data-edit-notice]').forEach(function (btn) {
           btn.addEventListener('click', openNoticeEditor);
         });
 
-        // 분류 순서 이동
         root.querySelectorAll('[data-move-cat]').forEach(function (btn) {
           btn.addEventListener('click', function () {
             const catId = btn.getAttribute('data-move-cat');
@@ -1479,12 +1734,10 @@
             if (idx < 0 || targetIdx < 0 || targetIdx >= state.categories.length) return;
             const moved = state.categories.splice(idx, 1)[0];
             state.categories.splice(targetIdx, 0, moved);
-            saveState();
-            renderAll();
+            commitAdminChange('분류 순서가 변경되었습니다.');
           });
         });
 
-        // 분류 수정
         root.querySelectorAll('[data-edit-cat]').forEach(function (btn) {
           btn.addEventListener('click', function () {
             const catId = btn.getAttribute('data-edit-cat');
@@ -1499,7 +1752,6 @@
           });
         });
 
-        // 분류 삭제
         root.querySelectorAll('[data-del-cat]').forEach(function (btn) {
           btn.addEventListener('click', function () {
             const catId = btn.getAttribute('data-del-cat');
@@ -1508,14 +1760,11 @@
             openConfirm('분류 삭제', '"' + cat.name + '" 분류와 안의 모든 항목을 삭제할까요?', function () {
               state.categories = state.categories.filter(function (c) { return c.id !== catId; });
               if (activeCategoryId === catId) activeCategoryId = 'all';
-              saveState();
-              renderAll();
-              showToast('분류가 삭제되었습니다.');
+              commitAdminChange('분류가 삭제되었습니다.');
             });
           });
         });
 
-        // 항목 추가
         root.querySelectorAll('[data-add-item]').forEach(function (btn) {
           btn.addEventListener('click', function () {
             itemModalContext = {
@@ -1530,7 +1779,6 @@
           });
         });
 
-        // 항목 수정
         root.querySelectorAll('[data-edit-item]').forEach(function (btn) {
           btn.addEventListener('click', function () {
             const catId = btn.getAttribute('data-cat-id');
@@ -1548,7 +1796,6 @@
           });
         });
 
-        // 항목 삭제
         root.querySelectorAll('[data-del-item]').forEach(function (btn) {
           btn.addEventListener('click', function () {
             const catId = btn.getAttribute('data-cat-id');
@@ -1559,9 +1806,7 @@
             openConfirm('항목 삭제', '이 체크리스트 항목을 삭제할까요?', function () {
               cat[listKey] = cat[listKey].filter(function (it) { return it.id !== itemId; });
               delete state.checks[itemId];
-              saveState();
-              renderAll();
-              showToast('항목이 삭제되었습니다.');
+              commitAdminChange('항목이 삭제되었습니다.');
             });
           });
         });
@@ -1601,18 +1846,67 @@
 
       function submitPinLogin() {
         const val = document.getElementById('pinInput').value.trim();
-        if (val === state.adminPin) {
-          isAdmin = true;
-          closeModal('pinModal');
-          renderAll();
-          showToast('관리자 편집 모드가 켜졌습니다.');
-        } else {
-          document.getElementById('pinError').classList.add('show');
+        const errEl = document.getElementById('pinError');
+        const submitBtn = document.getElementById('pinSubmitBtn');
+        errEl.classList.remove('show');
+
+        if (!val) {
+          errEl.textContent = '비밀번호를 입력해 주세요.';
+          errEl.classList.add('show');
+          return;
         }
+
+        const url = getApiUrl();
+        if (!url) {
+          if (val === state.adminPin) {
+            isAdmin = true;
+            sessionAdminPin = val;
+            closeModal('pinModal');
+            renderAll();
+            showToast('관리자 편집 모드가 켜졌습니다.');
+          } else {
+            errEl.textContent = '비밀번호가 일치하지 않습니다.';
+            errEl.classList.add('show');
+          }
+          return;
+        }
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = '확인 중...';
+        apiPost({ action: 'verifyPin', pin: val })
+          .then(function (data) {
+            if (data && data.ok) {
+              isAdmin = true;
+              sessionAdminPin = val;
+              state.adminPin = val;
+              saveLocalState();
+              closeModal('pinModal');
+              renderAll();
+              showToast('관리자 편집 모드가 켜졌습니다.');
+            } else {
+              errEl.textContent = (data && data.message) || '비밀번호가 일치하지 않습니다.';
+              errEl.classList.add('show');
+            }
+          })
+          .catch(function () {
+            if (val === state.adminPin) {
+              isAdmin = true;
+              sessionAdminPin = val;
+              closeModal('pinModal');
+              renderAll();
+              showToast('오프라인 관리자 모드로 진입했습니다.');
+            } else {
+              errEl.textContent = '서버 연결에 실패했습니다. 잠시 후 다시 시도해 주세요.';
+              errEl.classList.add('show');
+            }
+          })
+          .finally(function () {
+            submitBtn.disabled = false;
+            submitBtn.textContent = '확인';
+          });
       }
 
       function bindStaticEvents() {
-        // 배경 클릭으로 모달 닫기
         document.querySelectorAll('.modal-overlay').forEach(function (overlay) {
           overlay.addEventListener('click', function (e) {
             if (e.target === overlay) {
@@ -1621,7 +1915,10 @@
           });
         });
 
-        // 헤더 관리자 버튼
+        document.getElementById('btnRefreshSync').addEventListener('click', function () {
+          syncFromSheet(true);
+        });
+
         document.getElementById('btnHeaderAdmin').addEventListener('click', function () {
           if (isAdmin) {
             isAdmin = false;
@@ -1636,24 +1933,21 @@
           }
         });
 
-        // PIN 로그인
         document.getElementById('pinCancelBtn').addEventListener('click', function () { closeModal('pinModal'); });
         document.getElementById('pinSubmitBtn').addEventListener('click', submitPinLogin);
         document.getElementById('pinInput').addEventListener('keydown', function (e) {
           if (e.key === 'Enter') submitPinLogin();
         });
 
-        // 체크 초기화
         document.getElementById('btnResetChecks').addEventListener('click', function () {
           openConfirm('체크 초기화', '현재 체크된 표시만 모두 해제할까요? (분류와 항목은 유지됩니다)', function () {
             state.checks = {};
-            saveState();
+            saveLocalState();
             renderAll();
             showToast('체크 표시가 초기화되었습니다.');
           });
         });
 
-        // 관리자 툴바 버튼들
         document.getElementById('btnAddCategory').addEventListener('click', function () {
           editingCategoryId = null;
           document.getElementById('categoryModalTitle').textContent = '새 분류 추가';
@@ -1664,6 +1958,47 @@
         });
 
         document.getElementById('btnEditNotice').addEventListener('click', openNoticeEditor);
+
+        document.getElementById('btnPushSheet').addEventListener('click', function () {
+          if (!getApiUrl()) {
+            showToast('먼저 [🔗 시트 연동 설정]에서 웹 앱 URL을 입력해 주세요.');
+            return;
+          }
+          pushConfigToSheet('현재 목록을 구글 시트에 저장했습니다.');
+        });
+
+        document.getElementById('btnApiSettings').addEventListener('click', function () {
+          document.getElementById('apiUrlInput').value = getApiUrl();
+          document.getElementById('apiError').classList.remove('show');
+          openModal('apiModal');
+        });
+
+        document.getElementById('apiCancelBtn').addEventListener('click', function () { closeModal('apiModal'); });
+        document.getElementById('apiSaveBtn').addEventListener('click', function () {
+          const val = document.getElementById('apiUrlInput').value.trim();
+          const errEl = document.getElementById('apiError');
+          if (val && !isValidApiUrl(val)) {
+            errEl.classList.add('show');
+            return;
+          }
+          try {
+            if (val) {
+              localStorage.setItem(CUSTOM_API_KEY, val);
+            } else {
+              localStorage.removeItem(CUSTOM_API_KEY);
+            }
+          } catch (e) {
+            // ignore
+          }
+          closeModal('apiModal');
+          if (val) {
+            showToast('연동 URL이 저장되었습니다. 시트와 동기화합니다.');
+            syncFromSheet(false);
+          } else {
+            setSyncStatus('', '', '');
+            showToast('연동 URL이 해제되었습니다.');
+          }
+        });
 
         document.getElementById('btnChangePin').addEventListener('click', function () {
           document.getElementById('newPinInput').value = '';
@@ -1677,9 +2012,7 @@
             state = createDefaultState();
             state.adminPin = currentPin;
             activeCategoryId = 'all';
-            saveState();
-            renderAll();
-            showToast('기본 데이터로 복구되었습니다.');
+            commitAdminChange('기본 데이터로 복구되었습니다.');
           });
         });
 
@@ -1689,7 +2022,6 @@
           showToast('관리자 모드를 종료했습니다.');
         });
 
-        // 비밀번호 변경 모달
         document.getElementById('changePinCancelBtn').addEventListener('click', function () { closeModal('changePinModal'); });
         document.getElementById('changePinSaveBtn').addEventListener('click', function () {
           const val = document.getElementById('newPinInput').value.trim();
@@ -1697,13 +2029,36 @@
             document.getElementById('newPinError').classList.add('show');
             return;
           }
-          state.adminPin = val;
-          saveState();
-          closeModal('changePinModal');
-          showToast('관리자 비밀번호가 변경되었습니다.');
+          const url = getApiUrl();
+          if (!url) {
+            state.adminPin = val;
+            sessionAdminPin = val;
+            saveLocalState();
+            closeModal('changePinModal');
+            showToast('관리자 비밀번호가 변경되었습니다.');
+            return;
+          }
+          const saveBtn = document.getElementById('changePinSaveBtn');
+          saveBtn.disabled = true;
+          saveBtn.textContent = '저장 중...';
+          apiPost({ action: 'changePin', pin: sessionAdminPin || state.adminPin || '0000', newPin: val })
+            .then(function (data) {
+              if (!data || !data.ok) throw new Error((data && data.message) || '변경 실패');
+              state.adminPin = val;
+              sessionAdminPin = val;
+              saveLocalState();
+              closeModal('changePinModal');
+              showToast('관리자 비밀번호가 구글 시트에 반영되었습니다.');
+            })
+            .catch(function (err) {
+              showToast('비밀번호 변경 실패: ' + (err && err.message ? err.message : '네트워크 오류'));
+            })
+            .finally(function () {
+              saveBtn.disabled = false;
+              saveBtn.textContent = '저장';
+            });
         });
 
-        // 분류 추가/수정 모달
         document.getElementById('categoryCancelBtn').addEventListener('click', function () { closeModal('categoryModal'); });
         document.getElementById('categorySaveBtn').addEventListener('click', function () {
           const icon = document.getElementById('categoryIconInput').value.trim() || '📋';
@@ -1712,13 +2067,14 @@
             document.getElementById('categoryError').classList.add('show');
             return;
           }
+          let msg = '';
           if (editingCategoryId) {
             const cat = state.categories.find(function (c) { return c.id === editingCategoryId; });
             if (cat) {
               cat.icon = icon;
               cat.name = name;
             }
-            showToast('분류가 수정되었습니다.');
+            msg = '분류가 수정되었습니다.';
           } else {
             state.categories.push({
               id: 'cat_' + Date.now(),
@@ -1727,14 +2083,12 @@
               type: 'normal',
               items: []
             });
-            showToast('새 분류가 추가되었습니다.');
+            msg = '새 분류가 추가되었습니다.';
           }
-          saveState();
           closeModal('categoryModal');
-          renderAll();
+          commitAdminChange(msg);
         });
 
-        // 항목 추가/수정 모달
         document.getElementById('itemCancelBtn').addEventListener('click', function () { closeModal('itemModal'); });
         document.getElementById('itemSaveBtn').addEventListener('click', function () {
           const text = document.getElementById('itemTextInput').value.trim();
@@ -1748,20 +2102,19 @@
           const key = itemModalContext.listKey || 'items';
           if (!Array.isArray(cat[key])) cat[key] = [];
 
+          let msg = '';
           if (itemModalContext.itemId) {
             const item = cat[key].find(function (it) { return it.id === itemModalContext.itemId; });
             if (item) item.text = text;
-            showToast('항목이 수정되었습니다.');
+            msg = '항목이 수정되었습니다.';
           } else {
             cat[key].push({ id: 'item_' + Date.now() + '_' + Math.floor(Math.random() * 1000), text: text });
-            showToast('새 항목이 추가되었습니다.');
+            msg = '새 항목이 추가되었습니다.';
           }
-          saveState();
           closeModal('itemModal');
-          renderAll();
+          commitAdminChange(msg);
         });
 
-        // 공지 카드 수정 모달
         document.getElementById('noticeCancelBtn').addEventListener('click', function () { closeModal('noticeModal'); });
         document.getElementById('noticeSaveBtn').addEventListener('click', function () {
           const title1 = document.getElementById('noticeTitle1Input').value.trim();
@@ -1773,13 +2126,10 @@
             return;
           }
           state.notice = { title1: title1, body1: body1, title2: title2, body2: body2 };
-          saveState();
           closeModal('noticeModal');
-          renderAll();
-          showToast('공지 카드가 수정되었습니다.');
+          commitAdminChange('공지 카드가 수정되었습니다.');
         });
 
-        // 공통 확인 모달
         document.getElementById('confirmCancelBtn').addEventListener('click', function () {
           closeModal('confirmModal');
           confirmHandler = null;
@@ -1793,6 +2143,9 @@
 
       bindStaticEvents();
       renderAll();
+      if (getApiUrl()) {
+        syncFromSheet(false);
+      }
     })();
   </script>
 </body>
